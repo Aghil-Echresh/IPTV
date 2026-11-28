@@ -1,0 +1,48 @@
+name: Validate IPTV playlists
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "playlist.m3u8"
+      - "persian.m3u8"
+      - ".github/workflows/validate-playlists.yml"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate M3U structure
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          for name in ("playlist.m3u8", "persian.m3u8"):
+              path = Path(name)
+              if not path.is_file():
+                  raise SystemExit(f"Missing playlist: {name}")
+              lines = [line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines()]
+              if not lines or lines[0] != "#EXTM3U":
+                  raise SystemExit(f"Invalid M3U header: {name}")
+
+              entries = 0
+              for index, line in enumerate(lines):
+                  if line.startswith("#EXTINF:"):
+                      next_lines = [item for item in lines[index + 1:] if item]
+                      if not next_lines or next_lines[0].startswith("#") or not re.match(r"^(https?|rtmp|rtsp)://", next_lines[0], re.I):
+                          raise SystemExit(f"Invalid stream URL after EXTINF in {name} at line {index + 1}")
+                      entries += 1
+
+              if entries == 0:
+                  raise SystemExit(f"No channel entries found in {name}")
+              print(f"OK: {name} contains {entries} channel entries")
+          PY
